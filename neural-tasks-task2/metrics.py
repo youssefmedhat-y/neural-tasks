@@ -15,18 +15,11 @@ def compute_accuracy(y_true, y_pred):
             correct += 1
 
     total = len(y_true)
-    if total == 0:
-        return 0.0
     return (correct / total) * 100.0
 
 
 def evaluate(model, X, y):
     y_pred = model.predict(X)
-    y = np.asarray(y)
-    if y.shape != y_pred.shape or len(y) == 0:
-        raise ValueError('Expected one class label for each sample.')
-    if not np.isin(y, [0, 1, 2]).all():
-        raise ValueError('Class labels must be 0, 1, or 2.')
     matrix = compute_confusion_matrix(y, y_pred)
     return {
         'accuracy': compute_accuracy(y, y_pred),

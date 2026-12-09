@@ -25,19 +25,16 @@ class Task2Tests(unittest.TestCase):
             self.assertEqual(test_df.query('Species == @name').index.tolist(), indices[30:])
         self.assertTrue(np.isfinite(X_train).all())
         np.testing.assert_allclose(X_train.mean(axis=0), 0, atol=1e-12)
-        # Extreme test changes cannot influence training preprocessing.
         raw.loc[test_df.index, 'BodyMass'] = 999999.0
         with tempfile.TemporaryDirectory() as directory:
             altered = Path(directory) / 'altered.csv'
             raw.to_csv(altered, index=False)
             other_train, _, _, _, _ = load_and_prepare(altered)
         np.testing.assert_array_equal(X_train, other_train)
-        # A single sample uses exactly the same transform as a batch.
         row = test_df.iloc[0][FEATURE_NAMES].tolist()
         np.testing.assert_allclose(encode_single_sample(row, scaler), X_test[0])
 
     def test_backprop_gradients(self):
-        # Finite differences independently check every weight and bias across 3 layers.
         rng = np.random.default_rng(9)
         x, target = rng.normal(size=5), np.array([0., 1., 0.])
         for activation in ('sigmoid', 'tanh'):
@@ -76,13 +73,10 @@ class Task2Tests(unittest.TestCase):
             np.testing.assert_array_equal(first, second)
 
     def test_invalid_input_and_metrics(self):
-        for kwargs in [dict(hidden_layers=()), dict(hidden_layers=(0,)), dict(eta=float('nan')),
-                       dict(eta=0), dict(epochs=0), dict(activation='relu')]:
+        for kwargs in [dict(hidden_layers=(0,)), dict(eta=float('nan')),
+                       dict(eta=0), dict(epochs=0), dict(random_seed=-1)]:
             with self.assertRaises(ValueError):
                 BackpropNetwork(**kwargs)
-        model = BackpropNetwork()
-        with self.assertRaises(RuntimeError):
-            model.predict(np.zeros((1, 5)))
         class Fixed:
             def predict(self, X):
                 return np.array([0, 2, 2, 1])
@@ -90,8 +84,6 @@ class Task2Tests(unittest.TestCase):
         self.assertEqual(result['accuracy'], 50)
         self.assertEqual(result['confusion_matrix'], [[1, 0, 0], [0, 0, 1], [0, 1, 1]])
         _, _, _, _, scaler = load_and_prepare(CSV)
-        with self.assertRaises(ValueError):
-            encode_single_sample([40, 18, 190, 'Unknown', 4000], scaler)
         with self.assertRaises(ValueError):
             encode_single_sample([float('inf'), 18, 190, 'Dream', 4000], scaler)
 

@@ -1,8 +1,7 @@
-import json
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox
 
 import numpy as np
 import matplotlib
@@ -64,7 +63,6 @@ class PenguinApp(tk.Tk):
         self._model = None
         self._scaler = None
         self._result = None
-        self._training = False
         self._events = queue.Queue()
         self._poll_id = None
 
@@ -82,8 +80,7 @@ class PenguinApp(tk.Tk):
         self._poll_id = self.after(100, self._poll_training)
 
     def _on_close(self):
-        if self._poll_id is not None:
-            self.after_cancel(self._poll_id)
+        self.after_cancel(self._poll_id)
         self.destroy()
 
     def _build_ui(self):
@@ -138,9 +135,6 @@ class PenguinApp(tk.Tk):
 
         self._train_button = _styled_button(parent, 'Train & Test', self._run_pipeline)
         self._train_button.pack(fill='x', padx=14, pady=6, ipady=7)
-        self._export_button = _styled_button(parent, 'Export Results', self._export_result, bg=ACCENT)
-        self._export_button.pack(fill='x', padx=14, pady=4, ipady=4)
-        self._export_button.config(state='disabled')
 
         self._section(parent, 'Training Status')
         self._status_var = tk.StringVar(value='Ready to train.')
@@ -207,18 +201,7 @@ class PenguinApp(tk.Tk):
                 'random_seed': seed, 'activation': self._activation_var.get(),
                 'use_bias': self._bias_var.get()}
 
-    def _set_config(self, config):
-        self._layers_var.set(str(len(config['hidden_layers'])))
-        self._neurons_var.set(', '.join(map(str, config['hidden_layers'])))
-        self._eta_var.set(str(config['eta']))
-        self._ep_var.set(str(config['epochs']))
-        self._seed_var.set(str(config['random_seed']))
-        self._activation_var.set(config['activation'])
-        self._bias_var.set(config['use_bias'])
-
     def _run_pipeline(self):
-        if self._training:
-            return
         try:
             config = self._parse_hyperparams()
             model = mdl.BackpropNetwork(**config)
@@ -226,12 +209,9 @@ class PenguinApp(tk.Tk):
             messagebox.showerror('Input Error', str(exc), parent=self)
             return
 
-        self._training = True
         self._train_button.config(state='disabled')
         self._classify_button.config(state='disabled')
-        self._export_button.config(state='disabled')
         self._status_var.set('Training...')
-        # Train in the background so the window stays responsive.
         thread = threading.Thread(target=self._train_model, args=(model, config), daemon=True)
         thread.start()
 
@@ -240,7 +220,6 @@ class PenguinApp(tk.Tk):
 
     def _train_model(self, model, config):
         try:
-            # Load data, train the network, then evaluate both sets.
             X_train, X_test, y_train, y_test, scaler = dl.load_and_prepare(self.csv_path)
             model.fit(X_train, y_train, progress=self._report_progress)
 
@@ -259,7 +238,6 @@ class PenguinApp(tk.Tk):
             self._events.put(('error', str(exc)))
 
     def _poll_training(self):
-        # Read the worker's messages here, on Tkinter's main thread.
         try:
             while True:
                 kind, value = self._events.get_nowait()
@@ -268,14 +246,11 @@ class PenguinApp(tk.Tk):
                     self._status_var.set(f'Epoch: {epoch}\nLoss: {loss:.5f}')
                 elif kind == 'done':
                     self._model, self._scaler, self._result = value
-                    self._training = False
                     self._train_button.config(state='normal')
                     self._classify_button.config(state='normal')
-                    self._export_button.config(state='normal')
                     self._status_var.set(f'Training complete.\nEpochs run: {self._model.epochs_run}')
                     self._update_results()
                 elif kind == 'error':
-                    self._training = False
                     self._model = None
                     self._result = None
                     self._scaler = None
@@ -337,9 +312,6 @@ class PenguinApp(tk.Tk):
         self._canvas_widget.draw()
 
     def _classify_sample(self):
-        if self._model is None:
-            messagebox.showwarning('No Model', 'Please train the network first.', parent=self)
-            return
         try:
             raw_values = []
             for variable in self._sample_vars:
@@ -347,13 +319,11 @@ class PenguinApp(tk.Tk):
             if '' in raw_values:
                 raise ValueError('Please enter all five feature values.')
 
-            # Use the same preprocessing values learned from training data.
             x = dl.encode_single_sample(raw_values, self._scaler)
             scores = self._model.predict_scores(x[None, :])[0]
             predicted = int(np.argmax(scores))
             one_hot = np.eye(3, dtype=int)[predicted].tolist()
 
-            # Display the predicted class and the three output activations.
             lines = [f'Predicted penguin: {dl.CLASS_NAMES[predicted]} (class {predicted + 1}) | Output: {one_hot}']
             score_labels = []
             for name, score in zip(dl.CLASS_NAMES, scores):
@@ -363,25 +333,7 @@ class PenguinApp(tk.Tk):
         except (ValueError, TypeError) as exc:
             messagebox.showerror('Input Error', str(exc), parent=self)
 
-    def _export_result(self):
-        if self._result is None:
-            return
-        filename = filedialog.asksaveasfilename(parent=self, defaultextension='.json',
-                                               initialfile='penguin_result.json',
-                                               filetypes=[('JSON result', '*.json')])
-        if filename:
-            try:
-                with open(filename, 'w', encoding='utf-8') as stream:
-                    json.dump(self._result, stream, indent=2)
-            except OSError as exc:
-                messagebox.showerror('Export Error', str(exc), parent=self)
 
-
-def launch(csv_path, preset=None):
+def launch(csv_path):
     app = PenguinApp(csv_path)
-    if preset:
-        with open(preset, encoding='utf-8') as stream:
-            result = json.load(stream)
-        app._set_config(result['config'])
-        app.after(300, app._run_pipeline)
     app.mainloop()
