@@ -12,7 +12,7 @@ A modular Python application demonstrating from-scratch implementations of the *
   - Interactive single-sample classification.
 
 ## Project Structure
-- `data_loader.py`: CSV loading, per-class mean/mode imputation without dropping rows, stratified train/test split, and Z-score normalization.
+- `data_loader.py`: CSV loading and stratified train/test splitting. Missing values use numeric means and the most frequent island from the pooled training rows. Z-score normalization also uses training statistics.
 - `models.py`: From-scratch `Perceptron` and `Adaline` classifier classes.
 - `metrics.py`: From-scratch confusion matrix and accuracy calculations.
 - `gui.py`: Tkinter-based dark theme interface with embedded Matplotlib visualizations.

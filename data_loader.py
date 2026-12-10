@@ -12,25 +12,6 @@ CLASS_PAIRS = [
 _LOCATION_MAP = {'Biscoe': 0, 'Dream': 1, 'Torgersen': 2}
 
 
-def _impute_per_class(df):
-    df = df.copy()
-    num_cols = ['CulmenLength', 'CulmenDepth', 'FlipperLength', 'BodyMass']
-
-    for species in ['Adelie', 'Chinstrap', 'Gentoo']:
-        mask = df['Species'] == species
-
-        # Fill missing numerical values with the mean for this species
-        for col in num_cols:
-            mean_val = df.loc[mask, col].mean()
-            df.loc[mask & df[col].isna(), col] = mean_val
-
-        # Fill missing OriginLocation with the mode (most common island) for this species
-        mode_val = df.loc[mask, 'OriginLocation'].mode()[0]
-        df.loc[mask & df['OriginLocation'].isna(), 'OriginLocation'] = mode_val
-
-    return df
-
-
 def _stratified_split(df_class, n_train, n_test, rng):
     # Randomly shuffle indices for this class
     idx = np.arange(len(df_class))
@@ -50,23 +31,32 @@ def load_and_prepare(csv_path, class1, class2, feat1, feat2, random_seed=42):
     # 2. Encode categorical OriginLocation into numbers (0, 1, 2)
     df['OriginLocation'] = df['OriginLocation'].map(_LOCATION_MAP)
 
-    # 3. Impute missing values per species (no rows dropped)
-    df = _impute_per_class(df)
-
-    # 4. Filter to the two selected classes
+    # 3. Filter to the two selected classes
     df_c1 = df[df['Species'] == class1].reset_index(drop=True)
     df_c2 = df[df['Species'] == class2].reset_index(drop=True)
 
-    # 5. Stratified 30 train / 20 test split per class
+    # 4. Stratified 30 train / 20 test split per class
     c1_train, c1_test = _stratified_split(df_c1, 30, 20, rng)
     c2_train, c2_test = _stratified_split(df_c2, 30, 20, rng)
 
-    # 6. Extract the two selected features as float numpy arrays
+    # 5. Learn fill values from the selected training features
     features = [feat1, feat2]
-    X_c1_train = c1_train[features].values.astype(float)
-    X_c2_train = c2_train[features].values.astype(float)
-    X_c1_test = c1_test[features].values.astype(float)
-    X_c2_test = c2_test[features].values.astype(float)
+    train_rows = pd.concat([c1_train, c2_train])
+    fill_values = {}
+    for feature in features:
+        observed = train_rows[feature].dropna()
+        if observed.empty:
+            raise ValueError(f"No training values available for {feature}")
+        if feature == 'OriginLocation':
+            fill_values[feature] = observed.mode().iloc[0]
+        else:
+            fill_values[feature] = observed.mean()
+
+    # 6. Apply the same fill values to all four feature arrays
+    X_c1_train = c1_train[features].fillna(fill_values).values.astype(float)
+    X_c2_train = c2_train[features].fillna(fill_values).values.astype(float)
+    X_c1_test = c1_test[features].fillna(fill_values).values.astype(float)
+    X_c2_test = c2_test[features].fillna(fill_values).values.astype(float)
 
     # 7. Labels: Class 1 -> +1, Class 2 -> -1
     y_c1_train = np.ones(len(X_c1_train))
